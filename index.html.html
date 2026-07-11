@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Comet Catch — Sum Chase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg-deep:#0B1026;
+    --bg-panel:#161B33;
+    --nebula:#6C4FD6;
+    --gold:#FFD166;
+    --coral:#FF6B6B;
+    --mint:#06D6A0;
+    --ink:#F5F3FF;
+    --ink-dim:#B9B4E0;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; width:100%; height:100%;
+    background:var(--bg-deep);
+    overflow:hidden;
+    font-family:'Nunito', sans-serif;
+    color:var(--ink);
+    touch-action:none;
+  }
+  #canvas-wrap{ position:fixed; inset:0; }
+  canvas{ display:block; }
+
+  /* ---------- HUD ---------- */
+  #hud{
+    position:fixed; inset:0; pointer-events:none;
+    display:flex; flex-direction:column; align-items:center;
+    padding:18px 16px; z-index:5;
+  }
+  #topbar{
+    width:100%; max-width:640px;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    pointer-events:none;
+  }
+  .pill{
+    background:rgba(22,27,51,0.72);
+    border:1px solid rgba(255,255,255,0.08);
+    backdrop-filter:blur(6px);
+    border-radius:999px;
+    padding:8px 16px;
+    font-family:'Baloo 2', sans-serif;
+    font-weight:700;
+    font-size:15px;
+    display:flex; align-items:center; gap:8px;
+  }
+  #score-pill{ color:var(--gold); }
+  #lives-pill{ color:var(--coral); letter-spacing:2px; font-size:16px; }
+
+  #equation-card{
+    margin-top:16px;
+    background:linear-gradient(160deg, rgba(108,79,214,0.35), rgba(22,27,51,0.85));
+    border:1px solid rgba(255,255,255,0.12);
+    box-shadow:0 8px 30px rgba(108,79,214,0.35);
+    border-radius:20px;
+    padding:14px 34px;
+    font-family:'Baloo 2', sans-serif;
+    font-weight:800;
+    font-size:clamp(28px, 6vw, 42px);
+    letter-spacing:1px;
+    backdrop-filter:blur(6px);
+  }
+  #equation-card span.q{ color:var(--gold); }
+
+  #streak-note{
+    margin-top:8px;
+    font-size:13px;
+    color:var(--ink-dim);
+    font-weight:700;
+    height:18px;
+    text-align:center;
+  }
+
+  /* ---------- start / game-over overlays ---------- */
+  .overlay{
+    position:fixed; inset:0; z-index:20;
+    display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 30%, rgba(108,79,214,0.35), rgba(11,16,38,0.92) 70%);
+    text-align:center; padding:24px;
+  }
+  .overlay.hidden{ display:none; }
+  .card{
+    max-width:420px;
+    background:rgba(22,27,51,0.9);
+    border:1px solid rgba(255,255,255,0.1);
+    border-radius:24px;
+    padding:36px 28px;
+    box-shadow:0 20px 60px rgba(0,0,0,0.5);
+  }
+  .card h1{
+    font-family:'Baloo 2', sans-serif;
+    font-size:clamp(28px,7vw,38px);
+    margin:0 0 6px;
+    background:linear-gradient(90deg, var(--gold), var(--mint));
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .card p{
+    color:var(--ink-dim);
+    font-size:15px;
+    line-height:1.5;
+    margin:0 0 22px;
+    font-weight:600;
+  }
+  .card .big-stat{
+    font-family:'Baloo 2', sans-serif;
+    font-size:44px;
+    font-weight:800;
+    color:var(--gold);
+    margin-bottom:4px;
+  }
+  button.play-btn{
+    font-family:'Baloo 2', sans-serif;
+    font-weight:700;
+    font-size:19px;
+    color:#0B1026;
+    background:linear-gradient(90deg, var(--mint), #4EE8C4);
+    border:none;
+    padding:14px 36px;
+    border-radius:999px;
+    cursor:pointer;
+    box-shadow:0 10px 24px rgba(6,214,160,0.35);
+    transition:transform .15s ease;
+  }
+  button.play-btn:active{ transform:scale(0.96); }
+
+  /* ---------- touch controls ---------- */
+  #touch-controls{
+    position:fixed; bottom:22px; left:0; right:0;
+    display:none;
+    justify-content:space-between;
+    padding:0 22px;
+    z-index:15;
+    pointer-events:none;
+  }
+  .touch-btn{
+    width:64px; height:64px;
+    border-radius:50%;
+    background:rgba(22,27,51,0.7);
+    border:1px solid rgba(255,255,255,0.15);
+    color:var(--ink);
+    font-size:26px;
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:auto;
+    user-select:none;
+    -webkit-user-select:none;
+  }
+  .touch-btn:active{ background:rgba(108,79,214,0.6); }
+
+  @media (hover:none) and (pointer:coarse){
+    #touch-controls{ display:flex; }
+  }
+
+  #hint{
+    position:fixed; bottom:14px; left:50%; transform:translateX(-50%);
+    font-size:12px; color:var(--ink-dim); font-weight:700;
+    letter-spacing:0.5px; z-index:5; pointer-events:none;
+  }
+  @media (hover:none) and (pointer:coarse){ #hint{ display:none; } }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap"></div>
+
+<div id="hud">
+  <div id="topbar">
+    <div class="pill" id="score-pill">⭐ <span id="score">0</span></div>
+    <div class="pill" id="lives-pill"><span id="lives">♥ ♥ ♥</span></div>
+  </div>
+  <div id="equation-card"><span class="eq"></span> <span class="q">?</span></div>
+  <div id="streak-note"></div>
+</div>
+
+<div id="hint">← → or A / D to steer the ship</div>
+
+<div id="touch-controls">
+  <div class="touch-btn" id="btn-left">◀</div>
+  <div class="touch-btn" id="btn-right">▶</div>
+</div>
+
+<div class="overlay" id="start-overlay">
+  <div class="card">
+    <h1>Comet Catch</h1>
+    <p>Steer your ship and fly into the comet with the <b>correct answer</b>. Grab the wrong one and you'll lose a life — miss entirely and a new problem just floats in.</p>
+    <button class="play-btn" id="start-btn">Launch 🚀</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="over-overlay">
+  <div class="card">
+    <h1>Ship Down!</h1>
+    <div class="big-stat" id="final-score">0</div>
+    <p>comets solved correctly</p>
+    <button class="play-btn" id="retry-btn">Fly Again</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* ============================================================
+   COMET CATCH — SUM CHASE
+   A small Three.js math mini-game: equations fall as labelled
+   comets, the player steers a rocket left/right to catch the
+   comet matching the correct answer.
+   ============================================================ */
+
+const wrap = document.getElementById('canvas-wrap');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const eqEl = document.querySelector('#equation-card .eq');
+const streakEl = document.getElementById('streak-note');
+const startOverlay = document.getElementById('start-overlay');
+const overOverlay = document.getElementById('over-overlay');
+const finalScoreEl = document.getElementById('final-score');
+
+// ---------- Renderer / Scene / Camera ----------
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0B1026, 0.028);
+
+const camera = new THREE.PerspectiveCamera(55, window.innerWidth/window.innerHeight, 0.1, 200);
+camera.position.set(0, 2.2, 13);
+camera.lookAt(0, 2, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0B1026, 1);
+wrap.appendChild(renderer.domElement);
+
+// ---------- Lighting ----------
+scene.add(new THREE.AmbientLight(0x8877ff, 0.55));
+const key = new THREE.PointLight(0xffe3a3, 1.4, 40);
+key.position.set(4, 8, 10);
+scene.add(key);
+const rim = new THREE.PointLight(0x6c4fd6, 1.2, 40);
+rim.position.set(-6, 4, -4);
+scene.add(rim);
+
+// ---------- Starfield ----------
+function makeStars(count, spread, size, color){
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(count*3);
+  for(let i=0;i<count;i++){
+    pos[i*3]   = (Math.random()-0.5)*spread;
+    pos[i*3+1] = (Math.random()-0.5)*spread*0.6 + 4;
+    pos[i*3+2] = (Math.random()-0.5)*spread - 10;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.PointsMaterial({ color, size, transparent:true, opacity:0.85, sizeAttenuation:true });
+  return new THREE.Points(geo, mat);
+}
+const starsFar = makeStars(500, 90, 0.09, 0xffffff);
+const starsNear = makeStars(150, 60, 0.16, 0xB9B4E0);
+scene.add(starsFar, starsNear);
+
+// ---------- Play field bounds ----------
+const PLAY_HALF_WIDTH = 5.6;
+const SPAWN_Y = 9.5;
+const CATCH_Y = -3.2;
+const DESPAWN_Y = -5;
+
+// ---------- Number texture helper ----------
+function numberTexture(text, glow){
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0,0,256,256);
+  // soft radial backing glow
+  const grad = ctx.createRadialGradient(128,128,20,128,128,128);
+  grad.addColorStop(0, glow + 'cc');
+  grad.addColorStop(1, glow + '00');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0,0,256,256);
+  ctx.font = "800 128px 'Baloo 2', sans-serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#0B1026';
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeText(text, 128, 138);
+  ctx.fillText(text, 128, 138);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------- Rocket ----------
+const rocket = new THREE.Group();
+const bodyMat = new THREE.MeshStandardMaterial({ color:0x06D6A0, metalness:0.3, roughness:0.35 });
+const noseMat = new THREE.MeshStandardMaterial({ color:0xF5F3FF, metalness:0.2, roughness:0.3 });
+const finMat  = new THREE.MeshStandardMaterial({ color:0xFFD166, metalness:0.2, roughness:0.4 });
+
+const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.9, 4, 12), bodyMat);
+hull.rotation.z = Math.PI/2;
+rocket.add(hull);
+
+const nose = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.7, 12), noseMat);
+nose.rotation.z = -Math.PI/2;
+nose.position.x = 0.9;
+rocket.add(nose);
+
+const finGeo = new THREE.ConeGeometry(0.28, 0.5, 4);
+const finL = new THREE.Mesh(finGeo, finMat);
+finL.rotation.z = Math.PI/2;
+finL.position.set(-0.5, 0.45, 0);
+rocket.add(finL);
+const finR = finL.clone();
+finR.position.set(-0.5, -0.45, 0);
+rocket.add(finR);
+
+const flame = new THREE.Mesh(
+  new THREE.ConeGeometry(0.22, 0.55, 10),
+  new THREE.MeshBasicMaterial({ color:0xFFD166, transparent:true, opacity:0.85 })
+);
+flame.rotation.z = Math.PI/2;
+flame.position.x = -0.85;
+rocket.add(flame);
+
+rocket.position.set(0, CATCH_Y - 1.1, 0);
+rocket.scale.setScalar(1.15);
+scene.add(rocket);
+
+// gentle rocket bob
+let bobT = 0;
+
+// ---------- Comets ----------
+const comets = [];
+function spawnComet(value, isCorrect, xSlot){
+  const glowColor = isCorrect ? '#FFD166' : (Math.random() < 0.5 ? '#FF6B6B' : '#4EC5C1');
+  const g = new THREE.Group();
+
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.55, 1),
+    new THREE.MeshStandardMaterial({
+      color: 0x161B33,
+      emissive: new THREE.Color(glowColor),
+      emissiveIntensity: 0.55,
+      roughness: 0.4,
+      metalness: 0.2
+    })
+  );
+  g.add(core);
+
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: numberTexture(String(value), glowColor),
+    transparent: true
+  }));
+  label.scale.set(1.15, 1.15, 1);
+  label.position.z = 0.62;
+  g.add(label);
+
+  const glow = new THREE.PointLight(new THREE.Color(glowColor), 1.1, 5);
+  g.add(glow);
+
+  g.position.set(xSlot, SPAWN_Y, 0);
+  g.userData = { value, isCorrect, spin: (Math.random()*0.5+0.4)*(Math.random()<0.5?-1:1) };
+  scene.add(g);
+  comets.push(g);
+}
+
+function clearComets(){
+  comets.forEach(c => scene.remove(c));
+  comets.length = 0;
+}
+
+// ---------- Game state ----------
+let score = 0;
+let lives = 3;
+let fallSpeed = 2.6;
+let running = false;
+let currentAnswer = null;
+let streak = 0;
+
+function heartsString(){
+  return '♥ '.repeat(Math.max(lives,0)).trim() + ' ' + '♡ '.repeat(Math.max(3-lives,0)).trim();
+}
+
+function newEquation(){
+  clearComets();
+  const useSubtraction = Math.random() < 0.35 && score > 4;
+  let a, b, answer, opText;
+  if(useSubtraction){
+    a = Math.floor(Math.random()*12)+6;
+    b = Math.floor(Math.random()*a);
+    answer = a - b;
+    opText = `${a} − ${b}`;
+  } else {
+    a = Math.floor(Math.random()*10)+1;
+    b = Math.floor(Math.random()*10)+1;
+    answer = a + b;
+    opText = `${a} + ${b}`;
+  }
+  eqEl.textContent = `${opText} =`;
+  currentAnswer = answer;
+
+  // build 3 distinct values: correct + 2 decoys
+  const vals = new Set([answer]);
+  while(vals.size < 3){
+    const delta = Math.floor(Math.random()*5)+1;
+    const decoy = answer + (Math.random()<0.5 ? delta : -delta);
+    if(decoy >= 0) vals.add(decoy);
+  }
+  const valArr = Array.from(vals).sort(()=>Math.random()-0.5);
+  const slots = [-3.6, 0, 3.6].sort(()=>Math.random()-0.5);
+  valArr.forEach((v, i) => spawnComet(v, v === answer, slots[i]));
+}
+
+function updateHUD(){
+  scoreEl.textContent = score;
+  livesEl.textContent = heartsString();
+}
+
+function loseLife(){
+  lives--;
+  updateHUD();
+  shake();
+  if(lives <= 0){
+    endGame();
+  } else {
+    newEquation();
+  }
+}
+
+let shakeT = 0;
+function shake(){ shakeT = 0.35; }
+
+function endGame(){
+  running = false;
+  finalScoreEl.textContent = score;
+  overOverlay.classList.remove('hidden');
+}
+
+function startGame(){
+  score = 0; lives = 3; fallSpeed = 2.6; streak = 0;
+  updateHUD();
+  streakEl.textContent = '';
+  rocket.position.x = 0;
+  startOverlay.classList.add('hidden');
+  overOverlay.classList.add('hidden');
+  running = true;
+  newEquation();
+}
+
+// ---------- Controls ----------
+const keys = { left:false, right:false };
+window.addEventListener('keydown', (e)=>{
+  if(['ArrowLeft','a','A'].includes(e.key)) keys.left = true;
+  if(['ArrowRight','d','D'].includes(e.key)) keys.right = true;
+});
+window.addEventListener('keyup', (e)=>{
+  if(['ArrowLeft','a','A'].includes(e.key)) keys.left = false;
+  if(['ArrowRight','d','D'].includes(e.key)) keys.right = false;
+});
+
+const btnLeft = document.getElementById('btn-left');
+const btnRight = document.getElementById('btn-right');
+[['touchstart','touchend'],['mousedown','mouseup']].forEach(([down,up])=>{
+  btnLeft.addEventListener(down, e=>{e.preventDefault(); keys.left=true;});
+  btnLeft.addEventListener(up, e=>{e.preventDefault(); keys.left=false;});
+  btnRight.addEventListener(down, e=>{e.preventDefault(); keys.right=true;});
+  btnRight.addEventListener(up, e=>{e.preventDefault(); keys.right=false;});
+});
+
+// drag-to-steer on the canvas itself
+let dragging = false;
+renderer.domElement.addEventListener('pointerdown', ()=>{ dragging = true; });
+window.addEventListener('pointerup', ()=>{ dragging = false; });
+window.addEventListener('pointermove', (e)=>{
+  if(!dragging || !running) return;
+  const nx = (e.clientX / window.innerWidth) * 2 - 1;
+  rocket.position.x = THREE.MathUtils.clamp(nx * (PLAY_HALF_WIDTH+1), -PLAY_HALF_WIDTH, PLAY_HALF_WIDTH);
+});
+
+// ---------- Resize ----------
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- Buttons ----------
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('retry-btn').addEventListener('click', startGame);
+
+// ---------- Main loop ----------
+const clock = new THREE.Clock();
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  bobT += dt;
+
+  starsFar.rotation.y += dt*0.004;
+  starsNear.rotation.y += dt*0.008;
+
+  if(running){
+    // steer
+    const speed = 8.5;
+    if(keys.left)  rocket.position.x -= speed*dt;
+    if(keys.right) rocket.position.x += speed*dt;
+    rocket.position.x = THREE.MathUtils.clamp(rocket.position.x, -PLAY_HALF_WIDTH, PLAY_HALF_WIDTH);
+    rocket.rotation.z = THREE.MathUtils.lerp(rocket.rotation.z, (keys.right?-1:0)+(keys.left?1:0)*1, 0.2)*0.15;
+    rocket.position.y = (CATCH_Y - 1.1) + Math.sin(bobT*2.4)*0.08;
+    flame.scale.set(1, 1 + Math.sin(bobT*20)*0.15, 1);
+
+    // move comets
+    for(let i=comets.length-1; i>=0; i--){
+      const c = comets[i];
+      c.position.y -= fallSpeed*dt;
+      c.rotation.y += c.userData.spin*dt;
+      c.rotation.x += c.userData.spin*0.6*dt;
+
+      // catch check
+      if(Math.abs(c.position.y - rocket.position.y) < 0.85 && Math.abs(c.position.x - rocket.position.x) < 0.95){
+        scene.remove(c);
+        comets.splice(i,1);
+        if(c.userData.isCorrect){
+          score++; streak++;
+          fallSpeed = 2.6 + Math.min(score*0.08, 3.2);
+          streakEl.textContent = streak >= 3 ? `🔥 ${streak} in a row!` : '';
+          updateHUD();
+          newEquation();
+        } else {
+          streak = 0;
+          streakEl.textContent = '';
+          loseLife();
+        }
+        continue;
+      }
+      if(c.position.y < DESPAWN_Y){
+        scene.remove(c);
+        comets.splice(i,1);
+      }
+    }
+    // all comets gone but round not resolved (shouldn't normally happen) -> refresh
+    if(comets.length === 0 && running){
+      newEquation();
+    }
+  }
+
+  // camera shake
+  if(shakeT > 0){
+    shakeT -= dt;
+    camera.position.x = (Math.random()-0.5)*0.12*(shakeT/0.35);
+    camera.position.y = 2.2 + (Math.random()-0.5)*0.12*(shakeT/0.35);
+  } else {
+    camera.position.x = 0;
+    camera.position.y = 2.2;
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+</script>
+</body>
+</html>
